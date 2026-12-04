@@ -80,8 +80,6 @@ public:
     struct Layouts {
         vk::DescriptorSetLayout set;
         vk::PipelineLayout pipeline;
-        vk::DescriptorUpdateTemplate update_template;
-        u32 template_desc_count{};
     };
     Layouts Acquire(std::span<const vk::DescriptorSetLayoutBinding> bindings,
                     vk::DescriptorSetLayoutCreateFlags flags,
@@ -95,8 +93,6 @@ private:
     struct Entry {
         vk::UniqueDescriptorSetLayout set;
         vk::UniquePipelineLayout pipeline;
-        vk::UniqueDescriptorUpdateTemplate update_template;
-        u32 template_desc_count{};
     };
     const Instance& instance;
     mutable std::mutex mutex;
@@ -178,11 +174,5 @@ private:
     u64 fresh_{};
     u64 live_{};
 };
-
-/// Builds a Vulkan 1.1 descriptor update template for a non-push descriptor set layout when
-/// every binding uses a 24-byte buffer or image info struct.
-vk::UniqueDescriptorUpdateTemplate CreateDescriptorUpdateTemplate(
-    vk::Device device, std::span<const vk::DescriptorSetLayoutBinding> bindings,
-    vk::DescriptorSetLayout set_layout, u32& out_desc_count);
 
 } // namespace Vulkan

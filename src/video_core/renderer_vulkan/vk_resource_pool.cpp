@@ -153,61 +153,9 @@ PipelineLayoutCache::Layouts PipelineLayoutCache::Acquire(
         ASSERT_MSG(layout_result == vk::Result::eSuccess,
                    "Failed to create shared pipeline layout: {}", vk::to_string(layout_result));
         SetObjectName(device, *layout, "Shared PipelineLayout {}", debug_name);
-        vk::UniqueDescriptorUpdateTemplate update_template;
-        u32 template_desc_count = 0;
-        if (!(flags & vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR) &&
-            !bindings.empty()) {
-            update_template =
-                CreateDescriptorUpdateTemplate(device, bindings, set_layout, template_desc_count);
-        }
-        it.value() = Entry{std::move(set), std::move(layout), std::move(update_template),
-                           template_desc_count};
+        it.value() = Entry{std::move(set), std::move(layout)};
     }
-    return {*it->second.set, *it->second.pipeline, *it->second.update_template,
-            it->second.template_desc_count};
-}
-
-vk::UniqueDescriptorUpdateTemplate CreateDescriptorUpdateTemplate(
-    vk::Device device, std::span<const vk::DescriptorSetLayoutBinding> bindings,
-    vk::DescriptorSetLayout set_layout, u32& out_desc_count) {
-    out_desc_count = 0;
-    boost::container::small_vector<vk::DescriptorUpdateTemplateEntry, 32> entries;
-    entries.reserve(bindings.size());
-    size_t offset = 0;
-    for (const auto& b : bindings) {
-        switch (b.descriptorType) {
-        case vk::DescriptorType::eUniformBuffer:
-        case vk::DescriptorType::eStorageBuffer:
-        case vk::DescriptorType::eSampledImage:
-        case vk::DescriptorType::eStorageImage:
-        case vk::DescriptorType::eCombinedImageSampler:
-        case vk::DescriptorType::eSampler:
-            break;
-        default:
-            out_desc_count = 0;
-            return {};
-        }
-        entries.push_back(vk::DescriptorUpdateTemplateEntry{
-            .dstBinding = b.binding,
-            .dstArrayElement = 0,
-            .descriptorCount = b.descriptorCount,
-            .descriptorType = b.descriptorType,
-            .offset = offset,
-            .stride = 24,
-        });
-        offset += size_t{b.descriptorCount} * 24;
-        out_desc_count += b.descriptorCount;
-    }
-    const vk::DescriptorUpdateTemplateCreateInfo ci{
-        .descriptorUpdateEntryCount = static_cast<u32>(entries.size()),
-        .pDescriptorUpdateEntries = entries.data(),
-        .templateType = vk::DescriptorUpdateTemplateType::eDescriptorSet,
-        .descriptorSetLayout = set_layout,
-    };
-    auto [res, tmpl] = device.createDescriptorUpdateTemplateUnique(ci);
-    ASSERT_MSG(res == vk::Result::eSuccess, "Failed to create descriptor update template: {}",
-               vk::to_string(res));
-    return std::move(tmpl);
+    return {*it->second.set, *it->second.pipeline};
 }
 
 DescriptorHeap::DescriptorHeap(const Instance& instance, Semaphore* work_semaphore_,

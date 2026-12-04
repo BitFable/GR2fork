@@ -110,37 +110,6 @@ size_t SerializeDescriptorWrites(std::span<const vk::WriteDescriptorSet> writes,
     return static_cast<size_t>(cursor - out.data());
 }
 
-// Packs only the 24-byte descriptor info payloads in write order so the same
-// buffer serves both as the content-cache key and as pData for
-// vkUpdateDescriptorSetWithTemplate.
-size_t SerializeDescriptorPayloads(std::span<const vk::WriteDescriptorSet> writes,
-                                   std::array<u8, 16384>& out) {
-    u8* cursor = out.data();
-    const u8* const limit = out.data() + out.size();
-    for (const auto& w : writes) {
-        const size_t bytes = size_t{w.descriptorCount} * 24;
-        if (static_cast<size_t>(limit - cursor) < bytes) {
-            return 0;
-        }
-        switch (w.descriptorType) {
-        case vk::DescriptorType::eUniformBuffer:
-        case vk::DescriptorType::eStorageBuffer:
-            std::memcpy(cursor, w.pBufferInfo, bytes);
-            break;
-        case vk::DescriptorType::eSampledImage:
-        case vk::DescriptorType::eStorageImage:
-        case vk::DescriptorType::eCombinedImageSampler:
-        case vk::DescriptorType::eSampler:
-            std::memcpy(cursor, w.pImageInfo, bytes);
-            break;
-        default:
-            return 0;
-        }
-        cursor += bytes;
-    }
-    return static_cast<size_t>(cursor - out.data());
-}
-
 // XOR-OR of two byte ranges, 8 bytes at a time; bytes is a multiple of 8.
 // Accumulating instead of exiting early keeps this a plain vector reduction
 // rather than a library compare.
@@ -496,8 +465,6 @@ void Pipeline::AssignLayouts(std::span<const vk::DescriptorSetLayoutBinding> bin
         const auto shared = layouts->Acquire(bindings, flags, push_constants, debug_name);
         desc_layout = shared.set;
         pipeline_layout = shared.pipeline;
-        desc_update_template = shared.update_template;
-        template_desc_count = shared.template_desc_count;
         return;
     }
     const auto device = instance.GetDevice();
@@ -522,11 +489,6 @@ void Pipeline::AssignLayouts(std::span<const vk::DescriptorSetLayoutBinding> bin
                vk::to_string(layout_result));
     owned_pipeline_layout = std::move(layout);
     pipeline_layout = *owned_pipeline_layout;
-    if (!(flags & vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR) && !bindings.empty()) {
-        owned_desc_update_template =
-            CreateDescriptorUpdateTemplate(device, bindings, desc_layout, template_desc_count);
-        desc_update_template = *owned_desc_update_template;
-    }
     SetObjectName(device, pipeline_layout, "{} PipelineLayout {}",
                   is_compute ? "Compute" : "Graphics", debug_name);
 }
@@ -814,39 +776,12 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
     ++hs.heap_hist[descs <= limit ? 0 : descs <= 40 ? 1 : descs <= 48 ? 2 : descs <= 64 ? 3 : 4];
 
     vk::DescriptorSet desc_set{};
-    const bool template_eligible =
-        desc_update_template && !has_desc_arrays && descs == template_desc_count && descs > 0;
-    if (template_eligible) {
-        if (const size_t payload_bytes =
-                SerializeDescriptorPayloads(set_writes, heap_payload_scratch);
-            payload_bytes > 0) {
-            const auto [set, cached] =
-                desc_heap.CommitCached(desc_layout, {heap_payload_scratch.data(), payload_bytes});
-            desc_set = set;
-            if (!cached) {
-                instance.GetDevice().updateDescriptorSetWithTemplate(desc_set, desc_update_template,
-                                                                     heap_payload_scratch.data());
-            }
-        }
-    }
-    if (!desc_set) {
-        if (const size_t serialized_bytes =
-                SerializeDescriptorWrites(set_writes, heap_payload_scratch);
-            serialized_bytes > 0) {
-            const auto [set, cached] = desc_heap.CommitCached(
-                desc_layout, {heap_payload_scratch.data(), serialized_bytes});
-            desc_set = set;
-            if (!cached) {
-                for (auto& set_write : set_writes) {
-                    set_write.dstSet = desc_set;
-                }
-                instance.GetDevice().updateDescriptorSets(
-                    vk::ArrayProxy<const vk::WriteDescriptorSet>(
-                        static_cast<uint32_t>(set_writes.size()), set_writes.data()),
-                    {});
-            }
-        } else {
-            desc_set = desc_heap.Commit(desc_layout);
+    if (const size_t serialized_bytes = SerializeDescriptorWrites(set_writes, heap_payload_scratch);
+        serialized_bytes > 0) {
+        const auto [set, cached] =
+            desc_heap.CommitCached(desc_layout, {heap_payload_scratch.data(), serialized_bytes});
+        desc_set = set;
+        if (!cached) {
             for (auto& set_write : set_writes) {
                 set_write.dstSet = desc_set;
             }
@@ -855,6 +790,15 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
                     static_cast<uint32_t>(set_writes.size()), set_writes.data()),
                 {});
         }
+    } else {
+        desc_set = desc_heap.Commit(desc_layout);
+        for (auto& set_write : set_writes) {
+            set_write.dstSet = desc_set;
+        }
+        instance.GetDevice().updateDescriptorSets(
+            vk::ArrayProxy<const vk::WriteDescriptorSet>(static_cast<uint32_t>(set_writes.size()),
+                                                         set_writes.data()),
+            {});
     }
     cmdbuf.bindDescriptorSets(bind_point, pipeline_layout, 0, desc_set, {});
     // The heap set replaces this bind point's set 0 behind the delta cache;
