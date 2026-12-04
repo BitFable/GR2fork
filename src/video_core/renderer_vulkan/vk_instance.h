@@ -390,6 +390,15 @@ public:
         return push_descriptor_props.maxPushDescriptors;
     }
 
+    /// Returns whether per-draw descriptor binding should use push descriptors instead of
+    /// pooled descriptor sets.
+    bool UsesPushDescriptors() const noexcept {
+        // Mesa ANV maintains a per-command-buffer push descriptor set and dynamically packs
+        // deferred surface states and binding tables on every vkCmdPushDescriptorSetKHR call,
+        // which bottlenecks the single command-recording thread under heavy draw counts.
+        return driver_id != vk::DriverId::eIntelOpenSourceMESA;
+    }
+
     /// Returns the maximum size of a single VkDeviceMemory
     vk::DeviceSize MaxMemoryAllocationSize() const {
         return vk11_props.maxMemoryAllocationSize;

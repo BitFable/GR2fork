@@ -155,8 +155,11 @@ protected:
     PipelineLayoutCache* layouts;
     vk::PipelineLayout pipeline_layout{};
     vk::DescriptorSetLayout desc_layout{};
+    vk::DescriptorUpdateTemplate desc_update_template{};
+    u32 template_desc_count{};
     vk::UniquePipelineLayout owned_pipeline_layout;
     vk::UniqueDescriptorSetLayout owned_desc_layout;
+    vk::UniqueDescriptorUpdateTemplate owned_desc_update_template;
     std::array<const Shader::Info*, Shader::MaxStageTypes> stages{};
     bool uses_push_descriptors{};
     bool has_desc_arrays{};

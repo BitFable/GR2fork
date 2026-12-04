@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <boost/container/small_vector.hpp>
 #include <boost/container/static_vector.hpp>
 #include <tsl/robin_map.h>
 
@@ -79,6 +80,8 @@ public:
     struct Layouts {
         vk::DescriptorSetLayout set;
         vk::PipelineLayout pipeline;
+        vk::DescriptorUpdateTemplate update_template;
+        u32 template_desc_count{};
     };
     Layouts Acquire(std::span<const vk::DescriptorSetLayoutBinding> bindings,
                     vk::DescriptorSetLayoutCreateFlags flags,
@@ -92,6 +95,8 @@ private:
     struct Entry {
         vk::UniqueDescriptorSetLayout set;
         vk::UniquePipelineLayout pipeline;
+        vk::UniqueDescriptorUpdateTemplate update_template;
+        u32 template_desc_count{};
     };
     const Instance& instance;
     mutable std::mutex mutex;
@@ -107,7 +112,15 @@ public:
                             u32 descriptor_heap_count = 1024);
     ~DescriptorHeap();
 
+    struct CommitResult {
+        vk::DescriptorSet set;
+        bool cached;
+    };
+
     vk::DescriptorSet Commit(vk::DescriptorSetLayout set_layout);
+    /// Looks up a cached descriptor set matching (set_layout, payload); on a miss, commits a
+    /// fresh or recycled set and registers it in the cache.
+    CommitResult CommitCached(vk::DescriptorSetLayout set_layout, std::span<const u8> payload);
     /// Drops every set cached under a layout that is about to be destroyed.
     void Forget(vk::DescriptorSetLayout set_layout);
     struct Stats {
@@ -126,6 +139,8 @@ private:
     void CreateDescriptorPool();
     vk::Result AllocateBatch(vk::DescriptorSetLayout set_layout, DescSetBatch& out);
     vk::DescriptorSet CommitRecycled(vk::DescriptorSetLayout set_layout);
+    void EvictSet(vk::DescriptorSet set);
+    void ClearCache();
 
 private:
     vk::Device device;
@@ -145,6 +160,17 @@ private:
     };
     tsl::robin_map<u64, std::deque<RecycledSet>> recycled;
     std::vector<vk::DescriptorPool> full_pools;
+    struct CacheEntry {
+        u64 set_key{};
+        u64 payload_hash{};
+        vk::DescriptorSet set{};
+        u64 tick{};
+        std::vector<u8> payload;
+    };
+    std::vector<CacheEntry> cache_entries;
+    std::vector<u32> free_cache_indices;
+    tsl::robin_map<u64, boost::container::small_vector<u32, 2>> cache_buckets;
+    tsl::robin_map<u64, u32> set_to_entry;
     bool recycle{};
     bool warned_{};
     u64 commits_{};
@@ -152,5 +178,11 @@ private:
     u64 fresh_{};
     u64 live_{};
 };
+
+/// Builds a Vulkan 1.1 descriptor update template for a non-push descriptor set layout when
+/// every binding uses a 24-byte buffer or image info struct.
+vk::UniqueDescriptorUpdateTemplate CreateDescriptorUpdateTemplate(
+    vk::Device device, std::span<const vk::DescriptorSetLayoutBinding> bindings,
+    vk::DescriptorSetLayout set_layout, u32& out_desc_count);
 
 } // namespace Vulkan
