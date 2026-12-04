@@ -396,7 +396,8 @@ public:
         // Mesa ANV maintains a per-command-buffer push descriptor set and dynamically packs
         // deferred surface states and binding tables on every vkCmdPushDescriptorSetKHR call,
         // which bottlenecks the single command-recording thread under heavy draw counts.
-        return driver_id != vk::DriverId::eIntelOpenSourceMESA;
+        return driver_id != vk::DriverId::eIntelOpenSourceMESA &&
+            driver_id != vk::DriverId::eIntelProprietaryWindows;
     }
 
     /// Returns the maximum size of a single VkDeviceMemory
