@@ -387,7 +387,7 @@ public:
 
     /// Returns the maximum number of push descriptors.
     u32 MaxPushDescriptors() const {
-        return push_descriptor_props.maxPushDescriptors;
+        return push_descriptors_enabled ? push_descriptor_props.maxPushDescriptors : 0u;
     }
 
     /// Returns the maximum size of a single VkDeviceMemory
@@ -573,6 +573,7 @@ private:
     bool shader_clock{};
     bool supports_memory_budget{};
     bool supports_block_texel_view{};
+    bool push_descriptors_enabled{true};
     u64 total_memory_budget{};
     std::vector<size_t> valid_heaps;
 };

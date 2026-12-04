@@ -99,12 +99,12 @@ private:
 };
 
 class DescriptorHeap final {
-    static constexpr u32 DescriptorSetBatch = 32;
+    static constexpr u32 DescriptorSetBatch = 128;
 
 public:
     explicit DescriptorHeap(const Instance& instance, Semaphore* work_semaphore,
                             std::span<const vk::DescriptorPoolSize> pool_sizes,
-                            u32 descriptor_heap_count = 1024);
+                            u32 descriptor_heap_count = 8192);
     ~DescriptorHeap();
 
     vk::DescriptorSet Commit(vk::DescriptorSetLayout set_layout);

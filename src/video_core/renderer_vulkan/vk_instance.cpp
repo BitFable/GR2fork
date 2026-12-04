@@ -719,6 +719,7 @@ void Instance::CollectDeviceParameters() {
 
     driver_id = driver.driverID;
     vendor_name = driver.driverName.data();
+    push_descriptors_enabled = driver_id != vk::DriverId::eIntelOpenSourceMESA;
 
     const std::string model_name{GetModelName()};
     const std::string driver_version = GetDriverVersionName();
