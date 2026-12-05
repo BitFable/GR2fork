@@ -227,7 +227,18 @@ void Scheduler::DrainPendingOperations() {
     }
 }
 
+void Scheduler::BindDescriptorBuffer(vk::DeviceAddress address) {
+    if (bound_descriptor_buffer == address) {
+        return;
+    }
+    bound_descriptor_buffer = address;
+    CommandBuffer().bindDescriptorBuffersEXT(
+        address, vk::BufferUsageFlagBits::eResourceDescriptorBufferEXT |
+                     vk::BufferUsageFlagBits::eSamplerDescriptorBufferEXT);
+}
+
 void Scheduler::BeginSession() {
+    bound_descriptor_buffer = 0;
     if (threaded_recording) {
         // The record thread begins the next command buffer itself; only the dynamic state
         // needs re-emitting into it.

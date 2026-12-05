@@ -4,6 +4,7 @@
 #pragma once
 
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <string>
@@ -17,6 +18,7 @@
 
 namespace Vulkan {
 
+class DescriptorBufferPool;
 class Instance;
 class Semaphore;
 
@@ -108,6 +110,13 @@ public:
     ~DescriptorHeap();
 
     vk::DescriptorSet Commit(vk::DescriptorSetLayout set_layout);
+    /// The chunks descriptor buffer pipelines write into; only exists in DescriptorMode::Buffer.
+    DescriptorBufferPool& DescriptorBuffers() {
+        return *buffers;
+    }
+    DescriptorBufferPool* TryDescriptorBuffers() {
+        return buffers.get();
+    }
     /// Drops every set cached under a layout that is about to be destroyed.
     void Forget(vk::DescriptorSetLayout set_layout);
     struct Stats {
@@ -130,6 +139,7 @@ private:
 private:
     vk::Device device;
     Semaphore* work_semaphore;
+    std::unique_ptr<DescriptorBufferPool> buffers;
     u32 descriptor_heap_count;
     std::span<const vk::DescriptorPoolSize> pool_sizes;
     vk::DescriptorPool curr_pool;

@@ -681,6 +681,10 @@ struct GPUSettings {
     // Lets a pipeline whose set-0 descriptor total equals maxPushDescriptors use push
     // descriptors; the limit is inclusive.
     Setting<bool> push_desc_full_limit{true};
+    // How pipelines bind set 0: 0 picks per driver (descriptor buffers on Mesa ANV, push
+    // descriptors elsewhere), 1 push descriptors, 2 descriptor sets, 3 descriptor buffers.
+    // A mode the device cannot provide falls back to the automatic choice.
+    Setting<u32> descriptor_mode{0};
     // 0 off, 1 the per-pipeline descriptor write plan in place of the per-bind rebuild,
     // 2 or more the plan built and compared with the rebuilt list (shadow).
     Setting<u32> bind_write_plan{1};
@@ -811,6 +815,7 @@ struct GPUSettings {
             GPU_OVERRIDE(br_mem_fast_state),
             GPU_OVERRIDE(desc_heap_recycle),
             GPU_OVERRIDE(push_desc_full_limit),
+            GPU_OVERRIDE(descriptor_mode),
             GPU_OVERRIDE(bind_write_plan),
             GPU_OVERRIDE(findimg_memo_first),
             GPU_OVERRIDE(findimg_slot_hint),
@@ -852,7 +857,7 @@ struct GPUSettings {
     dyn_state_stamp, static_color_write_mask, spec_key_fused, \
     parser_reg_run, push_const_dedup, stream_copy_idle_us, stream_copy_lane_threads, \
     texture_invalidate_filter, rt_state_stamp, push_vp_memo, ri_memo_fused_cmp, \
-    br_mem_fast_state, desc_heap_recycle, push_desc_full_limit, occlude_all, \
+    br_mem_fast_state, desc_heap_recycle, push_desc_full_limit, descriptor_mode, occlude_all, \
     flush_draw_interval, pipeline_key_stamp_reuse, shader_params_memo, \
     pending_pop_throttle, stream_copy_workers, dyn_state_memo, bind_write_plan, \
     findimg_memo_first, findimg_slot_hint, bind_image_lean, desc_delta_flat, \
@@ -1261,6 +1266,7 @@ public:
     SETTING_FORWARD_BOOL(m_gpu, BrMemFastState, br_mem_fast_state)
     SETTING_FORWARD_BOOL(m_gpu, DescHeapRecycle, desc_heap_recycle)
     SETTING_FORWARD_BOOL(m_gpu, PushDescFullLimit, push_desc_full_limit)
+    SETTING_FORWARD(m_gpu, DescriptorMode, descriptor_mode)
     SETTING_FORWARD(m_gpu, BindWritePlan, bind_write_plan)
     SETTING_FORWARD_BOOL(m_gpu, FindimgMemoFirst, findimg_memo_first)
     SETTING_FORWARD_BOOL(m_gpu, FindimgSlotHint, findimg_slot_hint)

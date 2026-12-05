@@ -543,6 +543,7 @@ void Emulator::Run(std::filesystem::path file, std::vector<std::string> args,
     LOG_INFO(Config, "GPU brMemFastState: {}", EmulatorSettings.IsBrMemFastState());
     LOG_INFO(Config, "GPU descHeapRecycle: {}", EmulatorSettings.IsDescHeapRecycle());
     LOG_INFO(Config, "GPU pushDescFullLimit: {}", EmulatorSettings.IsPushDescFullLimit());
+    LOG_INFO(Config, "GPU descriptorMode: {}", EmulatorSettings.GetDescriptorMode());
     LOG_INFO(Config, "GPU bindWritePlan: {}", EmulatorSettings.GetBindWritePlan());
     LOG_INFO(Config, "GPU findimgMemoFirst: {}", EmulatorSettings.IsFindimgMemoFirst());
     LOG_INFO(Config, "GPU findimgSlotHint: {}", EmulatorSettings.IsFindimgSlotHint());

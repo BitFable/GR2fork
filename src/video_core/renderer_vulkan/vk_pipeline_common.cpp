@@ -457,46 +457,70 @@ Pipeline::Pipeline(const Instance& instance_, Scheduler& scheduler_, DescriptorH
 }
 
 void Pipeline::AssignLayouts(std::span<const vk::DescriptorSetLayoutBinding> bindings,
-                             vk::DescriptorSetLayoutCreateFlags flags,
                              const vk::PushConstantRange& push_constants,
                              std::string_view debug_name) {
+    vk::DescriptorSetLayoutCreateFlags flags{};
+    switch (descriptor_path) {
+    case DescriptorPath::Push:
+        flags = vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR;
+        break;
+    case DescriptorPath::Buffer:
+        flags = vk::DescriptorSetLayoutCreateFlagBits::eDescriptorBufferEXT;
+        break;
+    case DescriptorPath::Heap:
+        break;
+    }
     if (layouts) {
         const auto shared = layouts->Acquire(bindings, flags, push_constants, debug_name);
         desc_layout = shared.set;
         pipeline_layout = shared.pipeline;
-        return;
+    } else {
+        const auto device = instance.GetDevice();
+        const vk::DescriptorSetLayoutCreateInfo desc_layout_ci = {
+            .flags = flags,
+            .bindingCount = static_cast<u32>(bindings.size()),
+            .pBindings = bindings.data(),
+        };
+        auto [set_result, set] = device.createDescriptorSetLayoutUnique(desc_layout_ci);
+        ASSERT_MSG(set_result == vk::Result::eSuccess, "Failed to create descriptor set layout: {}",
+                   vk::to_string(set_result));
+        owned_desc_layout = std::move(set);
+        desc_layout = *owned_desc_layout;
+        const vk::PipelineLayoutCreateInfo layout_info = {
+            .setLayoutCount = 1U,
+            .pSetLayouts = &desc_layout,
+            .pushConstantRangeCount = 1U,
+            .pPushConstantRanges = &push_constants,
+        };
+        auto [layout_result, layout] = device.createPipelineLayoutUnique(layout_info);
+        ASSERT_MSG(layout_result == vk::Result::eSuccess, "Failed to create pipeline layout: {}",
+                   vk::to_string(layout_result));
+        owned_pipeline_layout = std::move(layout);
+        pipeline_layout = *owned_pipeline_layout;
+        SetObjectName(device, pipeline_layout, "{} PipelineLayout {}",
+                      is_compute ? "Compute" : "Graphics", debug_name);
     }
-    const auto device = instance.GetDevice();
-    const vk::DescriptorSetLayoutCreateInfo desc_layout_ci = {
-        .flags = flags,
-        .bindingCount = static_cast<u32>(bindings.size()),
-        .pBindings = bindings.data(),
-    };
-    auto [set_result, set] = device.createDescriptorSetLayoutUnique(desc_layout_ci);
-    ASSERT_MSG(set_result == vk::Result::eSuccess, "Failed to create descriptor set layout: {}",
-               vk::to_string(set_result));
-    owned_desc_layout = std::move(set);
-    desc_layout = *owned_desc_layout;
-    const vk::PipelineLayoutCreateInfo layout_info = {
-        .setLayoutCount = 1U,
-        .pSetLayouts = &desc_layout,
-        .pushConstantRangeCount = 1U,
-        .pPushConstantRanges = &push_constants,
-    };
-    auto [layout_result, layout] = device.createPipelineLayoutUnique(layout_info);
-    ASSERT_MSG(layout_result == vk::Result::eSuccess, "Failed to create pipeline layout: {}",
-               vk::to_string(layout_result));
-    owned_pipeline_layout = std::move(layout);
-    pipeline_layout = *owned_pipeline_layout;
-    SetObjectName(device, pipeline_layout, "{} PipelineLayout {}",
-                  is_compute ? "Compute" : "Graphics", debug_name);
+    if (descriptor_path == DescriptorPath::Buffer) {
+        descriptor_buffer_layout.Build(instance, desc_layout, bindings);
+    }
 }
 
-bool Pipeline::FitsPushDescriptors(u32 count) const {
-    // The limit is inclusive; the older test kept a pipeline whose total
-    // equals it on the descriptor heap.
-    static const bool full = EmulatorSettings.IsPushDescFullLimit();
-    return full ? count <= instance.MaxPushDescriptors() : count < instance.MaxPushDescriptors();
+DescriptorPath Pipeline::SelectDescriptorPath(u32 count) const {
+    switch (instance.GetDescriptorMode()) {
+    case DescriptorMode::Buffer:
+        return DescriptorPath::Buffer;
+    case DescriptorMode::Push: {
+        // The limit is inclusive; the older test kept a pipeline whose total
+        // equals it on the descriptor heap.
+        static const bool full = EmulatorSettings.IsPushDescFullLimit();
+        const u32 limit = instance.MaxPushDescriptors();
+        return (full ? count <= limit : count < limit) ? DescriptorPath::Push
+                                                       : DescriptorPath::Heap;
+    }
+    case DescriptorMode::Heap:
+        break;
+    }
+    return DescriptorPath::Heap;
 }
 
 Pipeline::~Pipeline() {
@@ -575,7 +599,12 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
         return;
     }
 
-    if (uses_push_descriptors) {
+    if (descriptor_path == DescriptorPath::Buffer) {
+        BindDescriptorBuffer(bind_point, set_writes);
+        return;
+    }
+
+    if (descriptor_path == DescriptorPath::Push) {
         // Descriptor delta cache: push descriptors are command buffer state,
         // so re-pushing a byte-identical write set onto the same command
         // buffer and layout is a spec-level no-op; skipping it saves the
@@ -780,6 +809,18 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
     // The heap set replaces this bind point's set 0 behind the delta cache;
     // the bump makes its next probe miss.
     sc.BumpForeignPushGen(idx);
+}
+
+void Pipeline::BindDescriptorBuffer(vk::PipelineBindPoint bind_point,
+                                    std::span<const vk::WriteDescriptorSet> set_writes) const {
+    auto& pool = desc_heap.DescriptorBuffers();
+    const u64 size = descriptor_buffer_layout.Size();
+    const auto reservation = pool.Reserve(size);
+    descriptor_buffer_layout.Write(set_writes, reservation.data);
+    pool.Flush(reservation, size);
+    scheduler.BindDescriptorBuffer(reservation.address);
+    scheduler.CommandBuffer().setDescriptorBufferOffsetEXT(bind_point, pipeline_layout,
+                                                           reservation.offset);
 }
 
 std::string Pipeline::GetDebugString() const {

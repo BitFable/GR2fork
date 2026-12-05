@@ -392,6 +392,7 @@ GraphicsPipeline::GraphicsPipeline(
 
     const vk::GraphicsPipelineCreateInfo pipeline_info = {
         .pNext = &pipeline_rendering_ci,
+        .flags = DescriptorPipelineFlags(),
         .stageCount = static_cast<u32>(shader_stages.size()),
         .pStages = shader_stages.data(),
         .pVertexInputState = !instance.IsVertexInputDynamicState() ? &vertex_input_info : nullptr,
@@ -531,16 +532,13 @@ void GraphicsPipeline::BuildDescSetLayout(bool preloading, std::string_view debu
             });
         }
     }
-    uses_push_descriptors = FitsPushDescriptors(binding);
-    const auto flags = uses_push_descriptors
-                           ? vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR
-                           : vk::DescriptorSetLayoutCreateFlagBits{};
+    descriptor_path = SelectDescriptorPath(binding);
     const vk::PushConstantRange push_constants = {
         .stageFlags = AllGraphicsStageBits,
         .offset = 0,
         .size = sizeof(Shader::PushData),
     };
-    AssignLayouts(bindings, flags, push_constants, debug_str);
+    AssignLayouts(bindings, push_constants, debug_str);
 }
 
 } // namespace Vulkan

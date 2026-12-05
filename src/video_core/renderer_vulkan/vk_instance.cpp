@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <bit>
 #include <boost/container/static_vector.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -222,17 +223,21 @@ bool Instance::CreateDevice() {
         vk::PhysicalDevicePrimitiveTopologyListRestartFeaturesEXT,
         vk::PhysicalDeviceShaderAtomicFloat2FeaturesEXT,
         vk::PhysicalDeviceWorkgroupMemoryExplicitLayoutFeaturesKHR,
-        vk::PhysicalDeviceImage2DViewOf3DFeaturesEXT, vk::PhysicalDeviceShaderClockFeaturesKHR>();
+        vk::PhysicalDeviceImage2DViewOf3DFeaturesEXT, vk::PhysicalDeviceShaderClockFeaturesKHR,
+        vk::PhysicalDeviceDescriptorBufferFeaturesEXT>();
     features = feature_chain.get().features;
 
     const vk::StructureChain properties_chain = physical_device.getProperties2<
         vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan11Properties,
         vk::PhysicalDeviceVulkan12Properties, vk::PhysicalDeviceVulkan13Properties,
-        vk::PhysicalDevicePushDescriptorPropertiesKHR>();
+        vk::PhysicalDevicePushDescriptorPropertiesKHR,
+        vk::PhysicalDeviceDescriptorBufferPropertiesEXT>();
     vk11_props = properties_chain.get<vk::PhysicalDeviceVulkan11Properties>();
     vk12_props = properties_chain.get<vk::PhysicalDeviceVulkan12Properties>();
     vk13_props = properties_chain.get<vk::PhysicalDeviceVulkan13Properties>();
     push_descriptor_props = properties_chain.get<vk::PhysicalDevicePushDescriptorPropertiesKHR>();
+    descriptor_buffer_props =
+        properties_chain.get<vk::PhysicalDeviceDescriptorBufferPropertiesEXT>();
     LOG_INFO(Render_Vulkan, "Physical device subgroup size {}", vk11_props.subgroupSize);
 
     if (available_extensions.empty()) {
@@ -370,6 +375,26 @@ bool Instance::CreateDevice() {
     }
     const bool calibrated_timestamps =
         TRACY_GPU_ENABLED ? add_extension(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) : false;
+
+    // The extension only pays off where it is going to be used, so it stays off unless the
+    // policy picks it.
+    const bool descriptor_buffer_capable =
+        feature_chain.get<vk::PhysicalDeviceDescriptorBufferFeaturesEXT>().descriptorBuffer &&
+        feature_chain.get<vk::PhysicalDeviceVulkan12Features>().bufferDeviceAddress &&
+        descriptor_buffer_props.maxDescriptorBufferBindings >= 1 &&
+        descriptor_buffer_props.maxResourceDescriptorBufferBindings >= 1 &&
+        descriptor_buffer_props.maxSamplerDescriptorBufferBindings >= 1 &&
+        std::has_single_bit(
+            static_cast<u64>(descriptor_buffer_props.descriptorBufferOffsetAlignment));
+    const bool descriptor_buffer = descriptor_buffer_capable &&
+                                   ChooseDescriptorMode(true) == DescriptorMode::Buffer &&
+                                   add_extension(VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
+    descriptor_mode = ChooseDescriptorMode(descriptor_buffer);
+    LOG_INFO(Render_Vulkan, "Descriptor mode: {} (maxPushDescriptors {})",
+             descriptor_mode == DescriptorMode::Buffer ? "descriptor buffer"
+             : descriptor_mode == DescriptorMode::Heap ? "descriptor heap"
+                                                       : "push descriptors",
+             push_descriptor_props.maxPushDescriptors);
 
     const auto family_properties = physical_device.getQueueFamilyProperties();
     if (family_properties.empty()) {
@@ -576,6 +601,9 @@ bool Instance::CreateDevice() {
         vk::PhysicalDeviceShaderClockFeaturesKHR{
             .shaderSubgroupClock = shader_clock_features.shaderSubgroupClock,
         },
+        vk::PhysicalDeviceDescriptorBufferFeaturesEXT{
+            .descriptorBuffer = true,
+        },
     };
 
     if (!custom_border_color) {
@@ -629,6 +657,9 @@ bool Instance::CreateDevice() {
     }
     if (!shader_clock) {
         device_chain.unlink<vk::PhysicalDeviceShaderClockFeaturesKHR>();
+    }
+    if (!descriptor_buffer) {
+        device_chain.unlink<vk::PhysicalDeviceDescriptorBufferFeaturesEXT>();
     }
     Gr2Fsr3::ExtendDevice(physical_device, device_chain);
 
@@ -685,6 +716,42 @@ bool Instance::CreateDevice() {
         IsDynamicColorWriteMaskSupported() && !EmulatorSettings.IsStaticColorWriteMask();
     CreateAllocator();
     return true;
+}
+
+DescriptorMode Instance::ChooseDescriptorMode(bool descriptor_buffer_usable) const {
+    // Values of the descriptor_mode setting.
+    constexpr u32 ModeAuto = 0;
+    constexpr u32 ModePush = 1;
+    constexpr u32 ModeHeap = 2;
+    constexpr u32 ModeBuffer = 3;
+
+    const u32 requested = EmulatorSettings.GetDescriptorMode();
+    switch (requested) {
+    case ModePush:
+        return DescriptorMode::Push;
+    case ModeHeap:
+        return DescriptorMode::Heap;
+    case ModeBuffer:
+        if (descriptor_buffer_usable) {
+            return DescriptorMode::Buffer;
+        }
+        LOG_WARNING(Render_Vulkan,
+                    "descriptor_mode requests descriptor buffers, which this device cannot use");
+        break;
+    case ModeAuto:
+        break;
+    default:
+        LOG_WARNING(Render_Vulkan, "Unknown descriptor_mode {}, using automatic selection",
+                    requested);
+        break;
+    }
+    // Mesa ANV rebuilds a per-command-buffer push set and its binding table state on every push,
+    // so it gets the descriptor buffer path, or descriptor sets when that is unavailable. Every
+    // other driver keeps push descriptors.
+    if (driver_id == vk::DriverId::eIntelOpenSourceMESA) {
+        return descriptor_buffer_usable ? DescriptorMode::Buffer : DescriptorMode::Heap;
+    }
+    return DescriptorMode::Push;
 }
 
 void Instance::CreateAllocator() {

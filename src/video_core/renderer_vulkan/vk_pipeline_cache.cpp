@@ -23,6 +23,7 @@
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/cache_storage.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
+#include "video_core/renderer_vulkan/vk_descriptor_buffer.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -1601,20 +1602,31 @@ void PipelineCache::DumpLayoutStats() {
 
 void PipelineCache::DumpHeapPipelineStats() {
     u64 heap = 0;
+    u64 buffer = 0;
     u64 arrays = 0;
     for (const auto& [key, pipeline] : graphics_pipelines) {
-        heap += !pipeline->UsesPushDescriptors();
+        heap += pipeline->UsesDescriptorHeap();
+        buffer += pipeline->UsesDescriptorBuffer();
         arrays += pipeline->HasDescriptorArrays();
     }
     for (const auto& [key, pipeline] : compute_pipelines) {
-        heap += !pipeline->UsesPushDescriptors();
+        heap += pipeline->UsesDescriptorHeap();
+        buffer += pipeline->UsesDescriptorBuffer();
         arrays += pipeline->HasDescriptorArrays();
     }
-    LOG_INFO(Render_Skipcache, "[SkipCache] HEAPPIPES heap={} arrays={} of {}", heap, arrays,
-             graphics_pipelines.size() + compute_pipelines.size());
+    LOG_INFO(Render_Skipcache, "[SkipCache] HEAPPIPES heap={} buffer={} arrays={} of {}", heap,
+             buffer, arrays, graphics_pipelines.size() + compute_pipelines.size());
 }
 
 void PipelineCache::DumpDescHeapStats() {
+    if (auto* buffers = desc_heap.TryDescriptorBuffers()) {
+        const auto bs = buffers->DrainStats();
+        if (bs.reservations != 0) {
+            LOG_INFO(Render_Skipcache,
+                     "[SkipCache] DESCBUF reservations={} bytes={} chunks={} per300f",
+                     bs.reservations, bs.bytes, bs.chunks);
+        }
+    }
     const auto hs = desc_heap.DrainStats();
     if (hs.commits == 0) {
         return;

@@ -167,6 +167,27 @@ void CommandRecorder::bindDescriptorSets(
     Append(cursor, dynamic_offsets.data(), num_offsets);
 }
 
+void CommandRecorder::bindDescriptorBuffersEXT(vk::DeviceAddress address,
+                                               vk::BufferUsageFlags usage) const {
+    scheduler->Record([address, usage](vk::CommandBuffer cmdbuf) {
+        const vk::DescriptorBufferBindingInfoEXT binding_info = {
+            .address = address,
+            .usage = usage,
+        };
+        cmdbuf.bindDescriptorBuffersEXT(1, &binding_info);
+    });
+}
+
+void CommandRecorder::setDescriptorBufferOffsetEXT(vk::PipelineBindPoint pipeline_bind_point,
+                                                   vk::PipelineLayout layout,
+                                                   vk::DeviceSize offset) const {
+    scheduler->Record([pipeline_bind_point, layout, offset](vk::CommandBuffer cmdbuf) {
+        constexpr u32 buffer_index = 0;
+        cmdbuf.setDescriptorBufferOffsetsEXT(pipeline_bind_point, layout, 0, 1, &buffer_index,
+                                             &offset);
+    });
+}
+
 void CommandRecorder::pushDescriptorSetKHR(
     vk::PipelineBindPoint pipeline_bind_point, vk::PipelineLayout layout, u32 set,
     vk::ArrayProxy<const vk::WriteDescriptorSet> const& descriptor_writes) const {

@@ -23,6 +23,9 @@ public:
                             u32 first_set,
                             vk::ArrayProxy<const vk::DescriptorSet> const& descriptor_sets,
                             vk::ArrayProxy<const u32> const& dynamic_offsets) const;
+    void bindDescriptorBuffersEXT(vk::DeviceAddress address, vk::BufferUsageFlags usage) const;
+    void setDescriptorBufferOffsetEXT(vk::PipelineBindPoint pipeline_bind_point,
+                                      vk::PipelineLayout layout, vk::DeviceSize offset) const;
     void pushDescriptorSetKHR(
         vk::PipelineBindPoint pipeline_bind_point, vk::PipelineLayout layout, u32 set,
         vk::ArrayProxy<const vk::WriteDescriptorSet> const& descriptor_writes) const;

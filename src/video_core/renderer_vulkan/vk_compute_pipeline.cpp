@@ -74,14 +74,12 @@ ComputePipeline::ComputePipeline(const Instance& instance, Scheduler& scheduler,
         .size = sizeof(Shader::PushData),
     };
 
-    uses_push_descriptors = FitsPushDescriptors(binding);
-    const auto flags = uses_push_descriptors
-                           ? vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR
-                           : vk::DescriptorSetLayoutCreateFlagBits{};
-    AssignLayouts(bindings, flags, push_constants, debug_str);
+    descriptor_path = SelectDescriptorPath(binding);
+    AssignLayouts(bindings, push_constants, debug_str);
     const auto device = instance.GetDevice();
 
     const vk::ComputePipelineCreateInfo compute_pipeline_ci = {
+        .flags = DescriptorPipelineFlags(),
         .stage = shader_ci,
         .layout = pipeline_layout,
     };

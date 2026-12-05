@@ -531,6 +531,10 @@ public:
         return dynamic_state;
     }
 
+    /// Binds the descriptor buffer at address on the current command buffer unless it is already
+    /// the bound one. Every command buffer starts with none bound.
+    void BindDescriptorBuffer(vk::DeviceAddress address);
+
     /// Returns a recorder for the current command buffer.
     [[nodiscard]] CommandRecorder CommandBuffer() noexcept {
         return CommandRecorder{*this};
@@ -633,6 +637,7 @@ private:
     Semaphore work_semaphore;
     CommandPool command_pool;
     DynamicState dynamic_state;
+    vk::DeviceAddress bound_descriptor_buffer{};
     SessionFunc on_session{};
     SubmitFunc on_submit{};
     struct Session {

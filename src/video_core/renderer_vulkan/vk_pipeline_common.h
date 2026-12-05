@@ -6,6 +6,7 @@
 #include "shader_recompiler/profile.h"
 #include "shader_recompiler/runtime_info.h"
 #include "video_core/renderer_vulkan/vk_common.h"
+#include "video_core/renderer_vulkan/vk_descriptor_buffer.h"
 
 #include <array>
 #include <memory>
@@ -31,6 +32,13 @@ class DescriptorHeap;
 class PipelineLayoutCache;
 
 [[noreturn]] void DescWriteOverflow();
+
+/// How a pipeline hands set 0 to the shader.
+enum class DescriptorPath : u8 {
+    Push,   ///< vkCmdPushDescriptorSet.
+    Heap,   ///< A set from the DescriptorHeap, updated with vkUpdateDescriptorSets.
+    Buffer, ///< Raw descriptors written into a descriptor buffer chunk.
+};
 
 class Pipeline {
 public:
@@ -64,9 +72,17 @@ public:
         return is_compute;
     }
 
-    /// Whether set 0 is pushed; false means the descriptor heap leg.
+    DescriptorPath GetDescriptorPath() const noexcept {
+        return descriptor_path;
+    }
     bool UsesPushDescriptors() const noexcept {
-        return uses_push_descriptors;
+        return descriptor_path == DescriptorPath::Push;
+    }
+    bool UsesDescriptorHeap() const noexcept {
+        return descriptor_path == DescriptorPath::Heap;
+    }
+    bool UsesDescriptorBuffer() const noexcept {
+        return descriptor_path == DescriptorPath::Buffer;
     }
     /// Whether any set-0 binding is a descriptor array (a mip fallback image).
     bool HasDescriptorArrays() const noexcept {
@@ -140,12 +156,17 @@ public:
 
 protected:
     [[nodiscard]] std::string GetDebugString() const;
-    /// Takes the pipeline's layouts from the shared cache, or creates owned ones.
+    /// Picks the descriptor path of a pipeline whose set 0 holds count descriptors.
+    [[nodiscard]] DescriptorPath SelectDescriptorPath(u32 count) const;
+    /// Takes the pipeline's layouts from the shared cache, or creates owned ones, shaped for the
+    /// descriptor path.
     void AssignLayouts(std::span<const vk::DescriptorSetLayoutBinding> bindings,
-                       vk::DescriptorSetLayoutCreateFlags flags,
                        const vk::PushConstantRange& push_constants, std::string_view debug_name);
-    /// Whether count set-0 descriptors fit the device's push descriptor limit.
-    [[nodiscard]] bool FitsPushDescriptors(u32 count) const;
+    /// Creation flags the descriptor path requires of the pipeline.
+    [[nodiscard]] vk::PipelineCreateFlags DescriptorPipelineFlags() const noexcept {
+        return UsesDescriptorBuffer() ? vk::PipelineCreateFlagBits::eDescriptorBufferEXT
+                                      : vk::PipelineCreateFlags{};
+    }
 
     const Instance& instance;
     Scheduler& scheduler;
@@ -158,11 +179,17 @@ protected:
     vk::UniquePipelineLayout owned_pipeline_layout;
     vk::UniqueDescriptorSetLayout owned_desc_layout;
     std::array<const Shader::Info*, Shader::MaxStageTypes> stages{};
-    bool uses_push_descriptors{};
+    DescriptorPath descriptor_path{DescriptorPath::Heap};
+    DescriptorBufferLayout descriptor_buffer_layout;
     bool has_desc_arrays{};
     bool is_compute;
     // maintenance6 entry points skip the runtime's forwarding wrappers.
     const bool direct_push;
+
+private:
+    /// Writes set_writes into a fresh descriptor buffer reservation and binds it as set 0.
+    void BindDescriptorBuffer(vk::PipelineBindPoint bind_point,
+                              std::span<const vk::WriteDescriptorSet> set_writes) const;
 };
 
 } // namespace Vulkan
