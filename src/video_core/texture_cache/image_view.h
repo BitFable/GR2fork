@@ -11,6 +11,7 @@
 #include "video_core/amdgpu/regs_depth.h"
 #include "video_core/amdgpu/resource.h"
 #include "video_core/renderer_vulkan/vk_common.h"
+#include "video_core/renderer_vulkan/vk_descriptor_heap_ext.h"
 #include "video_core/texture_cache/types.h"
 
 namespace AmdGpu {
@@ -68,6 +69,7 @@ struct ImageView {
 
     ImageViewInfo info;
     vk::UniqueImageView image_view;
+    Vulkan::HeapDescriptorRegistration heap_registration;
 };
 
 } // namespace VideoCore

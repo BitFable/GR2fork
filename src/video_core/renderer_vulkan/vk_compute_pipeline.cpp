@@ -25,7 +25,7 @@ ComputePipeline::ComputePipeline(const Instance& instance, Scheduler& scheduler,
     const vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup_size_ci = {
         .requiredSubgroupSize = 64,
     };
-    const vk::PipelineShaderStageCreateInfo shader_ci = {
+    vk::PipelineShaderStageCreateInfo shader_ci = {
         .pNext = instance.IsSubgroupSize64Supported() ? &subgroup_size_ci : nullptr,
         .stage = vk::ShaderStageFlagBits::eCompute,
         .module = module,
@@ -78,7 +78,15 @@ ComputePipeline::ComputePipeline(const Instance& instance, Scheduler& scheduler,
     AssignLayouts(bindings, push_constants, debug_str);
     const auto device = instance.GetDevice();
 
+    auto mapping_info = descriptor_heap_ext_layout.MappingInfo();
+    if (UsesDescriptorHeapExt()) {
+        mapping_info.pNext = shader_ci.pNext;
+        shader_ci.pNext = &mapping_info;
+    }
+    const auto heap_flags = DescriptorHeapFlags();
+
     const vk::ComputePipelineCreateInfo compute_pipeline_ci = {
+        .pNext = UsesDescriptorHeapExt() ? &heap_flags : nullptr,
         .flags = DescriptorPipelineFlags(),
         .stage = shader_ci,
         .layout = pipeline_layout,

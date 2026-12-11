@@ -535,6 +535,17 @@ public:
     /// the bound one. Every command buffer starts with none bound.
     void BindDescriptorBuffer(vk::DeviceAddress address);
 
+    /// Binds the heaps on the current command buffer unless the resource heap is already the
+    /// bound one. Every command buffer starts with none bound.
+    void BindDescriptorHeaps(const vk::BindHeapInfoEXT& sampler_heap,
+                             const vk::BindHeapInfoEXT& resource_heap);
+
+    /// Forgets the bound heaps; recording any other descriptor or push constant command
+    /// invalidates them.
+    void InvalidateDescriptorHeaps() noexcept {
+        bound_resource_heap = 0;
+    }
+
     /// Returns a recorder for the current command buffer.
     [[nodiscard]] CommandRecorder CommandBuffer() noexcept {
         return CommandRecorder{*this};
@@ -638,6 +649,7 @@ private:
     CommandPool command_pool;
     DynamicState dynamic_state;
     vk::DeviceAddress bound_descriptor_buffer{};
+    vk::DeviceAddress bound_resource_heap{};
     SessionFunc on_session{};
     SubmitFunc on_submit{};
     struct Session {

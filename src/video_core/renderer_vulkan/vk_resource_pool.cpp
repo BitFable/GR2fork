@@ -7,6 +7,7 @@
 #include "common/assert.h"
 #include "core/emulator_settings.h"
 #include "video_core/renderer_vulkan/vk_descriptor_buffer.h"
+#include "video_core/renderer_vulkan/vk_descriptor_heap_ext.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_resource_pool.h"
 #include "video_core/renderer_vulkan/vk_semaphore.h"
@@ -163,6 +164,9 @@ DescriptorHeap::DescriptorHeap(const Instance& instance, Semaphore* work_semapho
     recycle = EmulatorSettings.IsDescHeapRecycle();
     if (instance.GetDescriptorMode() == DescriptorMode::Buffer) {
         buffers = std::make_unique<DescriptorBufferPool>(instance, work_semaphore);
+    }
+    if (instance.GetDescriptorMode() == DescriptorMode::HeapExt) {
+        heap_exts = std::make_unique<DescriptorHeapExtPool>(instance, work_semaphore);
     }
 }
 

@@ -239,8 +239,14 @@ GraphicsPipeline::GraphicsPipeline(
     const vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup_size_ci = {
         .requiredSubgroupSize = 64,
     };
+    auto mapping_info = descriptor_heap_ext_layout.MappingInfo();
+    mapping_info.pNext = instance.IsSubgroupSize64Supported() ? &subgroup_size_ci : nullptr;
     for (auto& stage : shader_stages) {
-        stage.pNext = instance.IsSubgroupSize64Supported() ? &subgroup_size_ci : nullptr;
+        if (UsesDescriptorHeapExt()) {
+            stage.pNext = &mapping_info;
+        } else {
+            stage.pNext = mapping_info.pNext;
+        }
     }
 
     const auto depth_format =
@@ -390,8 +396,10 @@ GraphicsPipeline::GraphicsPipeline(
     // In practice, we use dynamic state for all of it.
     constexpr vk::PipelineDepthStencilStateCreateInfo depth_stencil_info = {};
 
+    const auto heap_flags = DescriptorHeapFlags(&pipeline_rendering_ci);
     const vk::GraphicsPipelineCreateInfo pipeline_info = {
-        .pNext = &pipeline_rendering_ci,
+        .pNext = UsesDescriptorHeapExt() ? static_cast<const void*>(&heap_flags)
+                                         : static_cast<const void*>(&pipeline_rendering_ci),
         .flags = DescriptorPipelineFlags(),
         .stageCount = static_cast<u32>(shader_stages.size()),
         .pStages = shader_stages.data(),

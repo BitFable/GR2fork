@@ -7,6 +7,7 @@
 #include "shader_recompiler/runtime_info.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 #include "video_core/renderer_vulkan/vk_descriptor_buffer.h"
+#include "video_core/renderer_vulkan/vk_descriptor_heap_ext.h"
 
 #include <array>
 #include <memory>
@@ -38,6 +39,8 @@ enum class DescriptorPath : u8 {
     Push,   ///< vkCmdPushDescriptorSet.
     Heap,   ///< A set from the DescriptorHeap, updated with vkUpdateDescriptorSets.
     Buffer, ///< Raw descriptors written into a descriptor buffer chunk.
+    /// Raw descriptors written into the chunk of a sampler heap and a resource heap.
+    HeapExt,
 };
 
 class Pipeline {
@@ -83,6 +86,9 @@ public:
     }
     bool UsesDescriptorBuffer() const noexcept {
         return descriptor_path == DescriptorPath::Buffer;
+    }
+    bool UsesDescriptorHeapExt() const noexcept {
+        return descriptor_path == DescriptorPath::HeapExt;
     }
     /// Whether any set-0 binding is a descriptor array (a mip fallback image).
     bool HasDescriptorArrays() const noexcept {
@@ -168,6 +174,15 @@ protected:
                                       : vk::PipelineCreateFlags{};
     }
 
+    /// Creation flags2 the descriptor heap path requires of the pipeline.
+    [[nodiscard]] static vk::PipelineCreateFlags2CreateInfo DescriptorHeapFlags(
+        const void* next = nullptr) noexcept {
+        return {
+            .pNext = next,
+            .flags = vk::PipelineCreateFlagBits2::eDescriptorHeapEXT,
+        };
+    }
+
     const Instance& instance;
     Scheduler& scheduler;
     DescriptorHeap& desc_heap;
@@ -181,6 +196,7 @@ protected:
     std::array<const Shader::Info*, Shader::MaxStageTypes> stages{};
     DescriptorPath descriptor_path{DescriptorPath::Heap};
     DescriptorBufferLayout descriptor_buffer_layout;
+    DescriptorHeapExtLayout descriptor_heap_ext_layout;
     bool has_desc_arrays{};
     bool is_compute;
     // maintenance6 entry points skip the runtime's forwarding wrappers.
@@ -190,6 +206,11 @@ private:
     /// Writes set_writes into a fresh descriptor buffer reservation and binds it as set 0.
     void BindDescriptorBuffer(vk::PipelineBindPoint bind_point,
                               std::span<const vk::WriteDescriptorSet> set_writes) const;
+
+    /// Writes set_writes into a fresh reservation of the descriptor heaps and pushes it, with
+    /// push_data, as the data of the pipeline.
+    void BindDescriptorHeapExt(const Shader::PushData& push_data,
+                               std::span<const vk::WriteDescriptorSet> set_writes) const;
 };
 
 } // namespace Vulkan

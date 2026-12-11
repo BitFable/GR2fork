@@ -253,7 +253,7 @@ if (ENABLE_SYSTEM_LIBRARIES)
     find_package(stb MODULE)
     find_package(toml11 4.2.0 CONFIG)
     find_package(tsl-robin-map 1.3.0 CONFIG)
-    find_package(VulkanHeaders 1.4.330 CONFIG)
+    find_package(VulkanHeaders 1.4.340 CONFIG)
     find_package(VulkanMemoryAllocator 3.1.0 CONFIG)
     find_package(xbyak 7.07 CONFIG)
     find_package(xxHash 0.8.2 MODULE)
@@ -1257,6 +1257,8 @@ set(VIDEO_CORE src/video_core/amdgpu/cb_db_extent.h
                src/video_core/renderer_vulkan/vk_compute_pipeline.h
                src/video_core/renderer_vulkan/vk_descriptor_buffer.cpp
                src/video_core/renderer_vulkan/vk_descriptor_buffer.h
+               src/video_core/renderer_vulkan/vk_descriptor_heap_ext.cpp
+               src/video_core/renderer_vulkan/vk_descriptor_heap_ext.h
                src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
                src/video_core/renderer_vulkan/vk_graphics_pipeline.h
                src/video_core/renderer_vulkan/vk_instance.cpp

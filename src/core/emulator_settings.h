@@ -681,9 +681,10 @@ struct GPUSettings {
     // Lets a pipeline whose set-0 descriptor total equals maxPushDescriptors use push
     // descriptors; the limit is inclusive.
     Setting<bool> push_desc_full_limit{true};
-    // How pipelines bind set 0: 0 picks per driver (descriptor buffers on Mesa ANV, push
-    // descriptors elsewhere), 1 push descriptors, 2 descriptor sets, 3 descriptor buffers.
-    // A mode the device cannot provide falls back to the automatic choice.
+    // How pipelines bind set 0: 0 picks per driver (the descriptor heap extension on Mesa ANV,
+    // push descriptors elsewhere), 1 push descriptors, 2 descriptor sets, 3 descriptor buffers,
+    // 4 the descriptor heap extension. A mode the device cannot provide falls back to the
+    // automatic choice.
     Setting<u32> descriptor_mode{0};
     // 0 off, 1 the per-pipeline descriptor write plan in place of the per-bind rebuild,
     // 2 or more the plan built and compared with the rebuilt list (shadow).

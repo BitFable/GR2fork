@@ -26,6 +26,9 @@ public:
     void bindDescriptorBuffersEXT(vk::DeviceAddress address, vk::BufferUsageFlags usage) const;
     void setDescriptorBufferOffsetEXT(vk::PipelineBindPoint pipeline_bind_point,
                                       vk::PipelineLayout layout, vk::DeviceSize offset) const;
+    void bindDescriptorHeapsEXT(const vk::BindHeapInfoEXT& sampler_heap,
+                                const vk::BindHeapInfoEXT& resource_heap) const;
+    void pushDataEXT(u32 offset, const void* data, u32 size) const;
     void pushDescriptorSetKHR(
         vk::PipelineBindPoint pipeline_bind_point, vk::PipelineLayout layout, u32 set,
         vk::ArrayProxy<const vk::WriteDescriptorSet> const& descriptor_writes) const;

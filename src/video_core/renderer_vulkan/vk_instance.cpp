@@ -15,6 +15,7 @@
 #include "video_core/gr2_fsr3/fsr4_device.h"
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
+#include "video_core/renderer_vulkan/vk_descriptor_heap_ext.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 
@@ -224,20 +225,23 @@ bool Instance::CreateDevice() {
         vk::PhysicalDeviceShaderAtomicFloat2FeaturesEXT,
         vk::PhysicalDeviceWorkgroupMemoryExplicitLayoutFeaturesKHR,
         vk::PhysicalDeviceImage2DViewOf3DFeaturesEXT, vk::PhysicalDeviceShaderClockFeaturesKHR,
-        vk::PhysicalDeviceDescriptorBufferFeaturesEXT>();
+        vk::PhysicalDeviceDescriptorBufferFeaturesEXT,
+        vk::PhysicalDeviceDescriptorHeapFeaturesEXT>();
     features = feature_chain.get().features;
 
     const vk::StructureChain properties_chain = physical_device.getProperties2<
         vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan11Properties,
         vk::PhysicalDeviceVulkan12Properties, vk::PhysicalDeviceVulkan13Properties,
         vk::PhysicalDevicePushDescriptorPropertiesKHR,
-        vk::PhysicalDeviceDescriptorBufferPropertiesEXT>();
+        vk::PhysicalDeviceDescriptorBufferPropertiesEXT,
+        vk::PhysicalDeviceDescriptorHeapPropertiesEXT>();
     vk11_props = properties_chain.get<vk::PhysicalDeviceVulkan11Properties>();
     vk12_props = properties_chain.get<vk::PhysicalDeviceVulkan12Properties>();
     vk13_props = properties_chain.get<vk::PhysicalDeviceVulkan13Properties>();
     push_descriptor_props = properties_chain.get<vk::PhysicalDevicePushDescriptorPropertiesKHR>();
     descriptor_buffer_props =
         properties_chain.get<vk::PhysicalDeviceDescriptorBufferPropertiesEXT>();
+    descriptor_heap_props = properties_chain.get<vk::PhysicalDeviceDescriptorHeapPropertiesEXT>();
     LOG_INFO(Render_Vulkan, "Physical device subgroup size {}", vk11_props.subgroupSize);
 
     if (available_extensions.empty()) {
@@ -386,14 +390,27 @@ bool Instance::CreateDevice() {
         descriptor_buffer_props.maxSamplerDescriptorBufferBindings >= 1 &&
         std::has_single_bit(
             static_cast<u64>(descriptor_buffer_props.descriptorBufferOffsetAlignment));
-    const bool descriptor_buffer = descriptor_buffer_capable &&
-                                   ChooseDescriptorMode(true) == DescriptorMode::Buffer &&
-                                   add_extension(VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
-    descriptor_mode = ChooseDescriptorMode(descriptor_buffer);
+    const bool descriptor_heap_capable =
+        feature_chain.get<vk::PhysicalDeviceDescriptorHeapFeaturesEXT>().descriptorHeap &&
+        feature_chain.get<vk::PhysicalDeviceVulkan12Features>().bufferDeviceAddress &&
+        robustness2_features.nullDescriptor && maintenance_5 &&
+        descriptor_heap_props.maxPushDataSize >= DescriptorHeapExtLayout::PushDataSize &&
+        descriptor_heap_props.samplerDescriptorSize != 0 &&
+        descriptor_heap_props.imageDescriptorSize != 0 &&
+        descriptor_heap_props.bufferDescriptorSize != 0;
+    const bool descriptor_heap = descriptor_heap_capable &&
+                                 ChooseDescriptorMode(true, true) == DescriptorMode::HeapExt &&
+                                 add_extension(VK_EXT_DESCRIPTOR_HEAP_EXTENSION_NAME);
+    const bool descriptor_buffer =
+        descriptor_buffer_capable &&
+        ChooseDescriptorMode(true, descriptor_heap) == DescriptorMode::Buffer &&
+        add_extension(VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
+    descriptor_mode = ChooseDescriptorMode(descriptor_buffer, descriptor_heap);
     LOG_INFO(Render_Vulkan, "Descriptor mode: {} (maxPushDescriptors {})",
-             descriptor_mode == DescriptorMode::Buffer ? "descriptor buffer"
-             : descriptor_mode == DescriptorMode::Heap ? "descriptor heap"
-                                                       : "push descriptors",
+             descriptor_mode == DescriptorMode::HeapExt  ? "descriptor heap extension"
+             : descriptor_mode == DescriptorMode::Buffer ? "descriptor buffer"
+             : descriptor_mode == DescriptorMode::Heap   ? "descriptor heap"
+                                                         : "push descriptors",
              push_descriptor_props.maxPushDescriptors);
 
     const auto family_properties = physical_device.getQueueFamilyProperties();
@@ -604,6 +621,9 @@ bool Instance::CreateDevice() {
         vk::PhysicalDeviceDescriptorBufferFeaturesEXT{
             .descriptorBuffer = true,
         },
+        vk::PhysicalDeviceDescriptorHeapFeaturesEXT{
+            .descriptorHeap = true,
+        },
     };
 
     if (!custom_border_color) {
@@ -661,6 +681,9 @@ bool Instance::CreateDevice() {
     if (!descriptor_buffer) {
         device_chain.unlink<vk::PhysicalDeviceDescriptorBufferFeaturesEXT>();
     }
+    if (!descriptor_heap) {
+        device_chain.unlink<vk::PhysicalDeviceDescriptorHeapFeaturesEXT>();
+    }
     Gr2Fsr3::ExtendDevice(physical_device, device_chain);
 
     auto [device_result, dev] = physical_device.createDeviceUnique(device_chain.get());
@@ -715,15 +738,20 @@ bool Instance::CreateDevice() {
     dynamic_color_write_mask_enabled =
         IsDynamicColorWriteMaskSupported() && !EmulatorSettings.IsStaticColorWriteMask();
     CreateAllocator();
+    if (descriptor_mode == DescriptorMode::HeapExt) {
+        heap_sources = std::make_unique<HeapDescriptorSources>(*this);
+    }
     return true;
 }
 
-DescriptorMode Instance::ChooseDescriptorMode(bool descriptor_buffer_usable) const {
+DescriptorMode Instance::ChooseDescriptorMode(bool descriptor_buffer_usable,
+                                              bool descriptor_heap_usable) const {
     // Values of the descriptor_mode setting.
     constexpr u32 ModeAuto = 0;
     constexpr u32 ModePush = 1;
     constexpr u32 ModeHeap = 2;
     constexpr u32 ModeBuffer = 3;
+    constexpr u32 ModeHeapExt = 4;
 
     const u32 requested = EmulatorSettings.GetDescriptorMode();
     switch (requested) {
@@ -738,6 +766,14 @@ DescriptorMode Instance::ChooseDescriptorMode(bool descriptor_buffer_usable) con
         LOG_WARNING(Render_Vulkan,
                     "descriptor_mode requests descriptor buffers, which this device cannot use");
         break;
+    case ModeHeapExt:
+        if (descriptor_heap_usable) {
+            return DescriptorMode::HeapExt;
+        }
+        LOG_WARNING(Render_Vulkan,
+                    "descriptor_mode requests the descriptor heap extension, which this device "
+                    "cannot use");
+        break;
     case ModeAuto:
         break;
     default:
@@ -746,9 +782,12 @@ DescriptorMode Instance::ChooseDescriptorMode(bool descriptor_buffer_usable) con
         break;
     }
     // Mesa ANV rebuilds a per-command-buffer push set and its binding table state on every push,
-    // so it gets the descriptor buffer path, or descriptor sets when that is unavailable. Every
-    // other driver keeps push descriptors.
+    // so it gets the descriptor heap path, then the descriptor buffer path, or descriptor sets
+    // when neither is available. Every other driver keeps push descriptors.
     if (driver_id == vk::DriverId::eIntelOpenSourceMESA) {
+        if (descriptor_heap_usable) {
+            return DescriptorMode::HeapExt;
+        }
         return descriptor_buffer_usable ? DescriptorMode::Buffer : DescriptorMode::Heap;
     }
     return DescriptorMode::Push;

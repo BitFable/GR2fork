@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <unordered_map>
 
@@ -19,11 +20,15 @@ VK_DEFINE_HANDLE(VmaAllocator)
 
 namespace Vulkan {
 
+class HeapDescriptorSources;
+
 /// How set 0 of a pipeline reaches the shader.
 enum class DescriptorMode : u8 {
     Push,   ///< VK_KHR_push_descriptor, falling back to descriptor sets above the push limit.
     Heap,   ///< Descriptor sets from the DescriptorHeap.
     Buffer, ///< VK_EXT_descriptor_buffer: raw descriptors written into a mapped ring.
+    /// VK_EXT_descriptor_heap: raw descriptors written into mapped sampler and resource heaps.
+    HeapExt,
 };
 
 class Instance {
@@ -407,6 +412,16 @@ public:
         return descriptor_buffer_props;
     }
 
+    /// Returns the VK_EXT_descriptor_heap limits; only meaningful in DescriptorMode::HeapExt.
+    const vk::PhysicalDeviceDescriptorHeapPropertiesEXT& GetDescriptorHeapProperties() const {
+        return descriptor_heap_props;
+    }
+
+    /// Returns the sources of heap descriptors; only exists in DescriptorMode::HeapExt.
+    HeapDescriptorSources* GetHeapDescriptorSources() const {
+        return heap_sources.get();
+    }
+
     /// Returns the maximum size of a single VkDeviceMemory
     vk::DeviceSize MaxMemoryAllocationSize() const {
         return vk11_props.maxMemoryAllocationSize;
@@ -520,7 +535,8 @@ private:
     void CreateAllocator();
 
     /// Resolves the requested descriptor mode against what the device and driver offer.
-    DescriptorMode ChooseDescriptorMode(bool descriptor_buffer_usable) const;
+    DescriptorMode ChooseDescriptorMode(bool descriptor_buffer_usable,
+                                        bool descriptor_heap_usable) const;
 
     /// Collects various information from the device.
     void CollectDeviceParameters();
@@ -542,6 +558,7 @@ private:
     vk::PhysicalDeviceVulkan13Properties vk13_props;
     vk::PhysicalDevicePushDescriptorPropertiesKHR push_descriptor_props;
     vk::PhysicalDeviceDescriptorBufferPropertiesEXT descriptor_buffer_props;
+    vk::PhysicalDeviceDescriptorHeapPropertiesEXT descriptor_heap_props;
     vk::PhysicalDeviceFeatures features;
     vk::PhysicalDeviceVulkan12Features vk12_features;
     vk::PhysicalDeviceVulkan13Features vk13_features;
@@ -566,6 +583,7 @@ private:
     u32 copy_queue_family_index{0};
     std::vector<vk::Queue> copy_queues;
     DescriptorMode descriptor_mode{DescriptorMode::Push};
+    std::unique_ptr<HeapDescriptorSources> heap_sources;
     bool custom_border_color{};
     bool fragment_shader_barycentric{};
     bool amd_shader_explicit_vertex_parameter{};

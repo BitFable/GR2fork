@@ -19,6 +19,7 @@
 namespace Vulkan {
 
 class DescriptorBufferPool;
+class DescriptorHeapExtPool;
 class Instance;
 class Semaphore;
 
@@ -117,6 +118,13 @@ public:
     DescriptorBufferPool* TryDescriptorBuffers() {
         return buffers.get();
     }
+    /// The chunks descriptor heap pipelines write into; only exists in DescriptorMode::HeapExt.
+    DescriptorHeapExtPool& DescriptorHeapExts() {
+        return *heap_exts;
+    }
+    DescriptorHeapExtPool* TryDescriptorHeapExts() {
+        return heap_exts.get();
+    }
     /// Drops every set cached under a layout that is about to be destroyed.
     void Forget(vk::DescriptorSetLayout set_layout);
     struct Stats {
@@ -140,6 +148,7 @@ private:
     vk::Device device;
     Semaphore* work_semaphore;
     std::unique_ptr<DescriptorBufferPool> buffers;
+    std::unique_ptr<DescriptorHeapExtPool> heap_exts;
     u32 descriptor_heap_count;
     std::span<const vk::DescriptorPoolSize> pool_sizes;
     vk::DescriptorPool curr_pool;

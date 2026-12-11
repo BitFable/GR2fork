@@ -418,6 +418,20 @@ size_t CompactDescriptorWritesFlat(std::span<const vk::WriteDescriptorSet> in, c
 
 Pipeline::DescriptorWrites partial_scratch;
 
+struct HeapPushData {
+    Shader::PushData push_data;
+    std::array<std::byte,
+               DescriptorHeapExtLayout::ResourceOffsetPushOffset - sizeof(Shader::PushData)>
+        padding;
+    u32 resource_offset;
+    u32 sampler_offset;
+};
+static_assert(offsetof(HeapPushData, resource_offset) ==
+                  DescriptorHeapExtLayout::ResourceOffsetPushOffset &&
+              offsetof(HeapPushData, sampler_offset) ==
+                  DescriptorHeapExtLayout::SamplerOffsetPushOffset &&
+              sizeof(HeapPushData) == DescriptorHeapExtLayout::PushDataSize);
+
 // The maintenance6 entry points take the same arguments in a struct and skip
 // the runtime's forwarding wrapper (a struct build plus a tail call per push).
 SHAD_FORCE_INLINE void PushSet(const CommandRecorder& cmdbuf, bool direct,
@@ -459,6 +473,10 @@ Pipeline::Pipeline(const Instance& instance_, Scheduler& scheduler_, DescriptorH
 void Pipeline::AssignLayouts(std::span<const vk::DescriptorSetLayoutBinding> bindings,
                              const vk::PushConstantRange& push_constants,
                              std::string_view debug_name) {
+    if (descriptor_path == DescriptorPath::HeapExt) {
+        descriptor_heap_ext_layout.Build(instance, bindings);
+        return;
+    }
     vk::DescriptorSetLayoutCreateFlags flags{};
     switch (descriptor_path) {
     case DescriptorPath::Push:
@@ -468,6 +486,7 @@ void Pipeline::AssignLayouts(std::span<const vk::DescriptorSetLayoutBinding> bin
         flags = vk::DescriptorSetLayoutCreateFlagBits::eDescriptorBufferEXT;
         break;
     case DescriptorPath::Heap:
+    case DescriptorPath::HeapExt:
         break;
     }
     if (layouts) {
@@ -507,6 +526,8 @@ void Pipeline::AssignLayouts(std::span<const vk::DescriptorSetLayoutBinding> bin
 
 DescriptorPath Pipeline::SelectDescriptorPath(u32 count) const {
     switch (instance.GetDescriptorMode()) {
+    case DescriptorMode::HeapExt:
+        return DescriptorPath::HeapExt;
     case DescriptorMode::Buffer:
         return DescriptorPath::Buffer;
     case DescriptorMode::Push: {
@@ -538,6 +559,11 @@ void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
     const auto cmdbuf = scheduler.CommandBuffer();
     const auto bind_point =
         IsCompute() ? vk::PipelineBindPoint::eCompute : vk::PipelineBindPoint::eGraphics;
+
+    if (descriptor_path == DescriptorPath::HeapExt) {
+        BindDescriptorHeapExt(push_data, set_writes);
+        return;
+    }
 
     const auto stage_flags = IsCompute() ? vk::ShaderStageFlagBits::eCompute : AllGraphicsStageBits;
     static const bool push_const_dedup = EmulatorSettings.IsPushConstDedup();
@@ -821,6 +847,24 @@ void Pipeline::BindDescriptorBuffer(vk::PipelineBindPoint bind_point,
     scheduler.BindDescriptorBuffer(reservation.address);
     scheduler.CommandBuffer().setDescriptorBufferOffsetEXT(bind_point, pipeline_layout,
                                                            reservation.offset);
+}
+
+void Pipeline::BindDescriptorHeapExt(const Shader::PushData& push_data,
+                                     std::span<const vk::WriteDescriptorSet> set_writes) const {
+    HeapPushData heap_push{};
+    heap_push.push_data = push_data;
+    if (!set_writes.empty()) {
+        auto& pool = desc_heap.DescriptorHeapExts();
+        const u64 resource_size = descriptor_heap_ext_layout.ResourceSize();
+        const u64 sampler_size = descriptor_heap_ext_layout.SamplerSize();
+        const auto reservation = pool.Reserve(resource_size, sampler_size);
+        descriptor_heap_ext_layout.Write(set_writes, reservation.resource, reservation.sampler);
+        pool.Flush(reservation, resource_size, sampler_size);
+        scheduler.BindDescriptorHeaps(reservation.sampler_heap, reservation.resource_heap);
+        heap_push.resource_offset = reservation.resource_offset;
+        heap_push.sampler_offset = reservation.sampler_offset;
+    }
+    scheduler.CommandBuffer().pushDataEXT(0, &heap_push, sizeof(heap_push));
 }
 
 std::string Pipeline::GetDebugString() const {

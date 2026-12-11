@@ -237,8 +237,18 @@ void Scheduler::BindDescriptorBuffer(vk::DeviceAddress address) {
                      vk::BufferUsageFlagBits::eSamplerDescriptorBufferEXT);
 }
 
+void Scheduler::BindDescriptorHeaps(const vk::BindHeapInfoEXT& sampler_heap,
+                                    const vk::BindHeapInfoEXT& resource_heap) {
+    if (bound_resource_heap == resource_heap.heapRange.address) {
+        return;
+    }
+    bound_resource_heap = resource_heap.heapRange.address;
+    CommandBuffer().bindDescriptorHeapsEXT(sampler_heap, resource_heap);
+}
+
 void Scheduler::BeginSession() {
     bound_descriptor_buffer = 0;
+    bound_resource_heap = 0;
     if (threaded_recording) {
         // The record thread begins the next command buffer itself; only the dynamic state
         // needs re-emitting into it.

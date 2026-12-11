@@ -147,6 +147,7 @@ void CommandRecorder::bindDescriptorSets(
     vk::PipelineBindPoint pipeline_bind_point, vk::PipelineLayout layout, u32 first_set,
     vk::ArrayProxy<const vk::DescriptorSet> const& descriptor_sets,
     vk::ArrayProxy<const u32> const& dynamic_offsets) const {
+    scheduler->InvalidateDescriptorHeaps();
     if (!scheduler->HasRecordingThread()) {
         Raw().bindDescriptorSets(pipeline_bind_point, layout, first_set, descriptor_sets,
                                  dynamic_offsets);
@@ -169,6 +170,7 @@ void CommandRecorder::bindDescriptorSets(
 
 void CommandRecorder::bindDescriptorBuffersEXT(vk::DeviceAddress address,
                                                vk::BufferUsageFlags usage) const {
+    scheduler->InvalidateDescriptorHeaps();
     scheduler->Record([address, usage](vk::CommandBuffer cmdbuf) {
         const vk::DescriptorBufferBindingInfoEXT binding_info = {
             .address = address,
@@ -181,6 +183,7 @@ void CommandRecorder::bindDescriptorBuffersEXT(vk::DeviceAddress address,
 void CommandRecorder::setDescriptorBufferOffsetEXT(vk::PipelineBindPoint pipeline_bind_point,
                                                    vk::PipelineLayout layout,
                                                    vk::DeviceSize offset) const {
+    scheduler->InvalidateDescriptorHeaps();
     scheduler->Record([pipeline_bind_point, layout, offset](vk::CommandBuffer cmdbuf) {
         constexpr u32 buffer_index = 0;
         cmdbuf.setDescriptorBufferOffsetsEXT(pipeline_bind_point, layout, 0, 1, &buffer_index,
@@ -188,9 +191,38 @@ void CommandRecorder::setDescriptorBufferOffsetEXT(vk::PipelineBindPoint pipelin
     });
 }
 
+void CommandRecorder::bindDescriptorHeapsEXT(const vk::BindHeapInfoEXT& sampler_heap,
+                                             const vk::BindHeapInfoEXT& resource_heap) const {
+    scheduler->Record([sampler_heap, resource_heap](vk::CommandBuffer cmdbuf) {
+        cmdbuf.bindSamplerHeapEXT(sampler_heap);
+        cmdbuf.bindResourceHeapEXT(resource_heap);
+    });
+}
+
+void CommandRecorder::pushDataEXT(u32 offset, const void* data, u32 size) const {
+    if (!scheduler->HasRecordingThread()) {
+        const vk::PushDataInfoEXT info{
+            .offset = offset,
+            .data = {.address = data, .size = size},
+        };
+        Raw().pushDataEXT(info);
+        return;
+    }
+    std::byte* cursor = scheduler->RecordWithPayload(
+        size, [offset, size](vk::CommandBuffer cmdbuf, const std::byte* payload) {
+            const vk::PushDataInfoEXT info{
+                .offset = offset,
+                .data = {.address = payload, .size = size},
+            };
+            cmdbuf.pushDataEXT(info);
+        });
+    Append(cursor, static_cast<const std::byte*>(data), size);
+}
+
 void CommandRecorder::pushDescriptorSetKHR(
     vk::PipelineBindPoint pipeline_bind_point, vk::PipelineLayout layout, u32 set,
     vk::ArrayProxy<const vk::WriteDescriptorSet> const& descriptor_writes) const {
+    scheduler->InvalidateDescriptorHeaps();
     if (!scheduler->HasRecordingThread()) {
         Raw().pushDescriptorSetKHR(pipeline_bind_point, layout, set, descriptor_writes);
         return;
@@ -208,6 +240,7 @@ void CommandRecorder::pushDescriptorSetKHR(
 
 void CommandRecorder::pushDescriptorSet2(
     const vk::PushDescriptorSetInfo& push_descriptor_set_info) const {
+    scheduler->InvalidateDescriptorHeaps();
     if (!scheduler->HasRecordingThread()) {
         Raw().pushDescriptorSet2(push_descriptor_set_info);
         return;
@@ -227,6 +260,7 @@ void CommandRecorder::pushDescriptorSet2(
 
 void CommandRecorder::pushConstants(vk::PipelineLayout layout, vk::ShaderStageFlags stage_flags,
                                     u32 offset, u32 size, const void* values) const {
+    scheduler->InvalidateDescriptorHeaps();
     if (!scheduler->HasRecordingThread()) {
         Raw().pushConstants(layout, stage_flags, offset, size, values);
         return;
@@ -240,6 +274,7 @@ void CommandRecorder::pushConstants(vk::PipelineLayout layout, vk::ShaderStageFl
 }
 
 void CommandRecorder::pushConstants2(const vk::PushConstantsInfo& push_constants_info) const {
+    scheduler->InvalidateDescriptorHeaps();
     if (!scheduler->HasRecordingThread()) {
         Raw().pushConstants2(push_constants_info);
         return;

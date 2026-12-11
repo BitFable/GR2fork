@@ -66,6 +66,9 @@ Sampler::Sampler(const Vulkan::Instance& instance, const AmdGpu::Sampler& sample
     ASSERT_MSG(sampler_result == vk::Result::eSuccess, "Failed to create sampler: {}",
                vk::to_string(sampler_result));
     handle = std::move(smplr);
+    if (auto* heap_sources = instance.GetHeapDescriptorSources()) {
+        heap_registration = heap_sources->RegisterSampler(*handle, sampler_ci);
+    }
 }
 
 Sampler::~Sampler() = default;

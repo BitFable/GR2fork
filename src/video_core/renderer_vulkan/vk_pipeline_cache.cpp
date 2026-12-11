@@ -24,6 +24,7 @@
 #include "video_core/cache_storage.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_descriptor_buffer.h"
+#include "video_core/renderer_vulkan/vk_descriptor_heap_ext.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -1603,19 +1604,23 @@ void PipelineCache::DumpLayoutStats() {
 void PipelineCache::DumpHeapPipelineStats() {
     u64 heap = 0;
     u64 buffer = 0;
+    u64 heap_ext = 0;
     u64 arrays = 0;
     for (const auto& [key, pipeline] : graphics_pipelines) {
         heap += pipeline->UsesDescriptorHeap();
         buffer += pipeline->UsesDescriptorBuffer();
+        heap_ext += pipeline->UsesDescriptorHeapExt();
         arrays += pipeline->HasDescriptorArrays();
     }
     for (const auto& [key, pipeline] : compute_pipelines) {
         heap += pipeline->UsesDescriptorHeap();
         buffer += pipeline->UsesDescriptorBuffer();
+        heap_ext += pipeline->UsesDescriptorHeapExt();
         arrays += pipeline->HasDescriptorArrays();
     }
-    LOG_INFO(Render_Skipcache, "[SkipCache] HEAPPIPES heap={} buffer={} arrays={} of {}", heap,
-             buffer, arrays, graphics_pipelines.size() + compute_pipelines.size());
+    LOG_INFO(Render_Skipcache,
+             "[SkipCache] HEAPPIPES heap={} buffer={} heap_ext={} arrays={} of {}", heap, buffer,
+             heap_ext, arrays, graphics_pipelines.size() + compute_pipelines.size());
 }
 
 void PipelineCache::DumpDescHeapStats() {
@@ -1625,6 +1630,14 @@ void PipelineCache::DumpDescHeapStats() {
             LOG_INFO(Render_Skipcache,
                      "[SkipCache] DESCBUF reservations={} bytes={} chunks={} per300f",
                      bs.reservations, bs.bytes, bs.chunks);
+        }
+    }
+    if (auto* heap_exts = desc_heap.TryDescriptorHeapExts()) {
+        const auto es = heap_exts->DrainStats();
+        if (es.reservations != 0) {
+            LOG_INFO(Render_Skipcache,
+                     "[SkipCache] DESCHEAPEXT reservations={} bytes={} chunks={} per300f",
+                     es.reservations, es.bytes, es.chunks);
         }
     }
     const auto hs = desc_heap.DrainStats();

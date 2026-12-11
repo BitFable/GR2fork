@@ -153,6 +153,9 @@ ImageView::ImageView(const Vulkan::Instance& instance, const ImageViewInfo& info
     ASSERT_MSG(view_result == vk::Result::eSuccess, "Failed to create image view: {}",
                vk::to_string(view_result));
     image_view = std::move(view);
+    if (auto* heap_sources = instance.GetHeapDescriptorSources()) {
+        heap_registration = heap_sources->RegisterImageView(*image_view, image_view_ci);
+    }
 
     const auto view_aspect = aspect & vk::ImageAspectFlagBits::eDepth     ? "Depth"
                              : aspect & vk::ImageAspectFlagBits::eStencil ? "Stencil"
